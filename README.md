@@ -42,6 +42,8 @@ $$\text{cm} = \frac{d_\text{garment}}{d_\text{ref}} \cdot L_\text{ref}$$
 
 This assumes the card and garment lie in the same plane and the photo is shot straight down, which the app asks for. Points can be dragged after placing them to fine-tune.
 
+**Fill-in from the photo.** When a piece is added, empty fields are filled from its photo: the reference card is found among the objects the cutout model separates (a rectangle with a bank card's 1.585 side ratio, read from its pixels' principal axes, so a tilted card works), which gives centimetres per pixel; length comes from the garment's height and width from the torso (or waistband) span in the cutout. Colour is the nearest of a small garment palette in CIE Lab, the type is a first guess from the shape (two separate legs = trousers; sleeve length splits tees from long-sleeves), and the name combines the two. Brands and anything else stay for you to add. A Rotate button turns a photo a quarter per tap; taps in a row are applied as one save.
+
 **On you.** Garments are anchored by type: a top's hem sits at the base of the neck plus its measured length, trousers start just below the natural waist, shoes stand on the floor. Tops are scaled so their measured flat width matches the torso width found in the cutout (the widest solid run across the lower body, ignoring sleeves); if that reading is implausible for the garment's length, the length sets the scale instead. The 3D stage (three.js, bundled locally) lofts the mannequin and each garment shell through elliptical rings at the body's landmarks. A top's shell is as wide as its flat width allows (half the flat width wraps half the body), and each outer layer is forced to clear the one inside it. Each row of a shell wraps exactly the garment's span on that row of the photo, side seam to side seam (a flat-lay is the front half laid flat), so there are no gaps or stretched streaks at the sides; the back photo is scaled to the front's height so hems meet. Sleeves are mapped along their own axis, found in the cutout from the shoulder corner to the cuff, so a sleeve that hangs straight down in the photo still lands along the arm; sleeve length comes from the photo too. Anything outside the photo's outline is cut away, so cropped or boxy cuts keep their real silhouette.
 
 **Fit.** For tops, flat pit-to-pit width $w$ doubles to roughly the garment's chest circumference, so ease is $2w - \text{chest}$. Under 2 cm reads as too tight, 8–16 cm as regular, and over 26 cm as oversized. Bottoms use waist with tighter bands.
@@ -76,6 +78,7 @@ sw.js                 offline cache for the app, photos and cutout model
 fonts/, vendor/       self-hosted fonts and bundled libraries (Supabase JS, background removal)
 bg.js                 background removal and trimming
 tryon.js              On you: garment measurement (torso width, sleeve axes), CSS turntable fallback
+autofill.js           Fill-in from the photo: card scale, size, colour, type guess
 tryon3d.js            On you in three.js: mannequin, garment shells, photo projection
 schema.sql            tables, photo bucket, row level security
 ```

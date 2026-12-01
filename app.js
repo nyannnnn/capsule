@@ -2,11 +2,12 @@ import {
   CATEGORIES, FATES, STYLES, SEASONS, REFERENCES, MODE_LABELS, itemWeight, shipPlan, marginalYenPerKg,
   measureCm, fitEstimate, similarTo, colourFamily, suggestOutfit, outfitTip, parseDecisions, claudeSummary,
   bodyModel, placeGarment, fitHints,
-} from './logic.js?v=202612011624';
-import { createStore, uuid, compressPhoto, blobToDataUrl, dataUrlToBlob } from './store.js?v=202612011624';
-import { cutout, preload as preloadCutouts } from './bg.js?v=202612011624';
-import { renderStage3D, spinTo3D, webglAvailable } from './tryon3d.js?v=202612011624';
-import { measure, renderStage, spinTo } from './tryon.js?v=202612011624';
+} from './logic.js?v=202612011634';
+import { autofill } from './autofill.js?v=202612011634';
+import { createStore, uuid, compressPhoto, blobToDataUrl, dataUrlToBlob } from './store.js?v=202612011634';
+import { cutout, preload as preloadCutouts } from './bg.js?v=202612011634';
+import { renderStage3D, spinTo3D, webglAvailable } from './tryon3d.js?v=202612011634';
+import { measure, renderStage, spinTo } from './tryon.js?v=202612011634';
 
 // ------------------------------------------------------------------ state
 const DEFAULT_SETTINGS = { boxTareKg: 1, carryLimitKg: 30, house: 'Max Luo', departure: '2026-12-17' };
@@ -62,6 +63,12 @@ async function applyCutout(row, id, blob, side = 'front', label = '') {
     cutCount++;
     row[back ? 'back_cut_path' : 'cut_path'] = await S.store.uploadPhoto(S.store.photoPath(id, back ? 'backcut' : 'cut', out.display.type), out.display);
     row[back ? 'back_fit_path' : 'fit_path'] = await S.store.uploadPhoto(S.store.photoPath(id, back ? 'backfit' : 'fit', out.fit.type), out.fit);
+    if (!back) { // fill the blanks from the photo: size from the card, colour, a first guess at type and name
+      try {
+        const rgb = await sampleColour(out.display, true).catch(() => null);
+        row._filled = await autofill(row, out, row.fit_path, rgb);
+      } catch (e) { console.warn('autofill skipped', e); }
+    }
     return true;
   } catch (e) {
     console.warn('cutout failed', e);
@@ -427,12 +434,84 @@ async function addFiles(files) {
         if (cleanMode()) { toast(`Cleaning up ${done} of ${groups.length}`); await applyCutout(row, id, b.full, 'back'); }
       }
       if (cleanMode()) { toast(`Cleaning up ${done} of ${groups.length}`); await applyCutout(row, id, f.full, 'front'); }
-      S.items.push(await S.store.saveItem(row));
+      const saved = await S.store.saveItem(row); saved._filled = row._filled; S.items.push(saved);
     }, 'Couldn’t add a photo');
   }
   await refreshUrls();
-  toast(`Added ${plural(groups.length, 'piece')}`);
+  const auto = S.items.filter(i => i._filled?.length).length;
+  S.items.forEach(i => delete i._filled);
+  toast(`Added ${plural(groups.length, 'piece')}${auto ? `, ${auto === groups.length ? 'all' : auto} filled in from the photos` : ''}`);
   render();
+}
+
+const listWords = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+
+// ------------------------------------------------------------------ rotate
+// Turn a photo a quarter clockwise per tap. Taps in quick succession add up and are applied once: the
+// picture turns on screen at once, and the photo, thumbnail, cutout and fit image are saved turned.
+const ROT_SIDES = { front: ['photo_path', 'thumb_path', 'cut_path', 'fit_path'], back: ['back_path', 'back_thumb_path', 'back_cut_path', 'back_fit_path'] };
+async function rotateBlob(blob, deg) {
+  const bmp = await createImageBitmap(blob), turn = deg % 180 !== 0;
+  const c = document.createElement('canvas');
+  c.width = turn ? bmp.height : bmp.width; c.height = turn ? bmp.width : bmp.height;
+  const g = c.getContext('2d');
+  g.translate(c.width / 2, c.height / 2); g.rotate(deg * Math.PI / 180); g.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+  const type = /png|webp/.test(blob.type) ? blob.type : 'image/jpeg';
+  return new Promise(res => c.toBlob(res, type, 0.9));
+}
+const nextRotPath = p => p.replace(/(?:_r(\d+))?(\.\w+)$/, (m, n, ext) => `_r${(Number(n) || 0) + 1}${ext}`);
+const rot = { deg: 0, timer: 0, busy: false };
+function queueRotate(el) {
+  const side = S.side === 'back' ? 'back' : 'front';
+  if (rot.deg && rot.side !== side) return; // finish one side first
+  rot.deg = (rot.deg + 90) % 360; rot.side = side;
+  showRotation();
+  clearTimeout(rot.timer);
+  rot.timer = setTimeout(() => applyRotate(el), 800);
+}
+// Turn the picture on screen; scale it so a landscape photo turned upright still fits the frame.
+function showRotation() {
+  const img = $('.product .frame img'); if (!img) return;
+  const f = img.parentElement.getBoundingClientRect(), w = img.naturalWidth, h = img.naturalHeight;
+  const fit = (a, b) => Math.min(f.width / a, f.height / b);
+  const k = rot.deg % 180 ? fit(h, w) / fit(w, h) : 1;
+  img.style.transition = reduced() ? 'none' : 'transform .28s cubic-bezier(.2,.7,.2,1)';
+  img.style.transform = `rotate(${rot.deg}deg) scale(${k})`;
+}
+async function applyRotate(el) {
+  if (rot.busy) { rot.timer = setTimeout(() => applyRotate(el), 400); return; }
+  const deg = rot.deg, side = rot.side, d = S.draft; rot.deg = 0;
+  if (!deg || !d) return;
+  rot.busy = true;
+  try {
+    const local = side === 'back' ? S.draftBack : S.draftBlobs;
+    if (local) { // a photo not saved yet: turn it here, it uploads with the piece
+      local.full = await rotateBlob(local.full, deg); local.thumb = await rotateBlob(local.thumb, deg);
+      const key = side === 'back' ? 'draftBackUrl' : 'draftUrl';
+      if (S[key]) URL.revokeObjectURL(S[key]); S[key] = URL.createObjectURL(local.full);
+    } else {
+      const it = byId(d.id); if (!it) return;
+      const row = { ...it }, old = [];
+      await guard(async () => {
+        await Promise.all(ROT_SIDES[side].filter(k => it[k]).map(async k => {
+          const b = await rotateBlob(await S.store.getBlob(it[k]), deg);
+          row[k] = await S.store.uploadPhoto(nextRotPath(it[k]), b); old.push(it[k]);
+        }));
+        await S.store.updateMany([row]);
+        S.items[S.items.findIndex(i => i.id === row.id)] = row;
+        for (const k of ROT_SIDES[side]) S.draft[k] = row[k];
+        await refreshUrls([row]); saveSnapshot();
+        for (const p of old) S.store.removePhoto(p).catch(() => {}); // the unturned copies are no longer used
+        toast('Photo turned');
+      }, 'Couldn’t save the turned photo');
+    }
+  } finally {
+    rot.busy = false;
+    if (S.draft) {
+      const y = $('.sheet').scrollTop; renderEditor(); $('.sheet').scrollTop = y;
+      if (rot.deg) { const img = $('.product .frame img'); img && (img.complete ? showRotation() : img.addEventListener('load', showRotation, { once: true })); }
+    }
+  }
 }
 
 // ------------------------------------------------------------------ product page (item editor)
@@ -551,7 +630,7 @@ function renderEditor(morph = false, slide = 0) {
             <button type="button" data-action="side" data-side="back" aria-pressed="${S.side === 'back'}">Back</button>
           </div>
           <div class="tools">
-            ${src ? '<button class="btn" data-action="measure">Measure</button>' : ''}
+            ${src ? '<button class="btn" data-action="rotate" aria-label="Turn the photo a quarter clockwise">Rotate</button><button class="btn" data-action="measure">Measure</button>' : ''}
             <button class="btn more" data-action="more-tools" aria-expanded="false" aria-label="More photo options">•••</button>
             <div class="secondary">
               ${hasCut ? `<button class="btn" data-action="toggle-original">${showOrig ? 'Cutout' : 'Original'}</button>` : ''}
@@ -626,7 +705,8 @@ async function saveDraft(close = true) {
     await refreshUrls([saved]);
     if (close) { closeSheet(); render(); }
     else { S.draftBlobs = null; S.draftBack = null; S.draftSig = editSig(saved); }
-    toast(`Saved No. ${pad(saved.no)}`);
+    const f = d._filled; delete d._filled;
+    toast(f?.length ? `Saved No. ${pad(saved.no)}, filled in ${listWords(f)} from the photo` : `Saved No. ${pad(saved.no)}`);
   });
 }
 
@@ -1389,6 +1469,7 @@ document.addEventListener('click', async e => {
     case 'set-fate': S.draft.fate = el.dataset.fate;
       el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === el)); refreshEditorBits(); break;
     case 'measure': openMeasure(); break;
+    case 'rotate': queueRotate(el); break;
     case 'replace-photo': {
       const side = el.dataset.side;
       const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';

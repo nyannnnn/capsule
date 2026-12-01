@@ -36,7 +36,7 @@ export async function finish(png, original = null, maxEdge = 900) {
   } else {
     hardenEdges(img);
   }
-  keepMainObject(img);
+  const card = keepMainObject(img); // the reference card, if the model picked it out as its own object
   g.putImageData(img, 0, 0);
 
   const box = bounds(img);
@@ -56,7 +56,7 @@ export async function finish(png, original = null, maxEdge = 900) {
   o.shadowOffsetY = Math.round(Math.max(gw, gh) * 0.018);
   o.drawImage(c, x0, y0, w, h, pad, pad, gw, gh);
   const display = await new Promise(res => out.toBlob(res, 'image/jpeg', 0.86));
-  return { display, fit };
+  return { display, fit, box, card, size: [c.width, c.height] };
 }
 
 // Tightly trimmed, transparent copy for layering on the figure in the On you view.
@@ -182,10 +182,17 @@ function keepMainObject(img) {
     }
     sizes.push(size);
   }
-  if (sizes.length <= 2) return; // one object or none: nothing to drop
+  if (sizes.length <= 2) return null; // one object or none: nothing to drop
   const biggest = Math.max(...sizes);
   const keepId = new Uint8Array(sizes.length);
   sizes.forEach((sz, id) => { if (id && sz >= biggest * 0.25) keepId[id] = 1; });
+  // Among the dropped objects, look for the reference card (read before its pixels are cleared).
+  let card = null;
+  sizes.forEach((sz, id) => {
+    if (!id || keepId[id] || sz < 12) return;
+    const c = cardShape(data, width, label, gw, step, id);
+    if (c && (!card || Math.abs(c.ratio - 1.585) < Math.abs(card.ratio - 1.585))) card = c;
+  });
   // A cell is kept if it or a neighbour belongs to a kept object, so soft edges survive.
   const keep = new Uint8Array(gw * gh);
   for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
@@ -198,6 +205,32 @@ function keepMainObject(img) {
     const row = ((y / step) | 0) * gw;
     for (let x = 0; x < width; x++) if (!keep[row + ((x / step) | 0)]) data[(y * width + x) * 4 + 3] = 0;
   }
+  return card;
+}
+
+// Is this object a bank-card-sized rectangle (85.6 × 54 mm)? Its pixels' principal axes give the side
+// lengths: a solid rectangle's variance along a side of length L is L²/12. Tilted cards work too.
+function cardShape(data, width, label, gw, step, id) {
+  let n = 0, mx = 0, my = 0, sxx = 0, syy = 0, sxy = 0;
+  const pts = [];
+  for (let k = 0; k < label.length; k++) {
+    if (label[k] !== id) continue;
+    const cx = (k % gw) * step, cy = ((k / gw) | 0) * step;
+    for (let y = cy; y < cy + step; y++) for (let x = cx; x < cx + step && x < width; x++) {
+      const i = (y * width + x) * 4 + 3;
+      if (i < data.length && data[i] > 128) { pts.push(x, y); mx += x; my += y; n++; }
+    }
+  }
+  if (n < 200) return null;
+  mx /= n; my /= n;
+  for (let i = 0; i < pts.length; i += 2) { const dx = pts[i] - mx, dy = pts[i + 1] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  sxx /= n; syy /= n; sxy /= n;
+  const tr = sxx + syy, det = sxx * syy - sxy * sxy, d = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+  const long = Math.sqrt(12 * (tr / 2 + d)), short = Math.sqrt(12 * Math.max(0, tr / 2 - d));
+  if (!short) return null;
+  const ratio = long / short, fill = n / (long * short);
+  if (ratio < 1.35 || ratio > 1.85 || fill < 0.8 || fill > 1.15) return null;
+  return { long, short, ratio, pxPerCm: (long / 8.56 + short / 5.398) / 2 };
 }
 
 function bounds({ data, width, height }) {
