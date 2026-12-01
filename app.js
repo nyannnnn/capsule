@@ -2,11 +2,11 @@ import {
   CATEGORIES, FATES, STYLES, SEASONS, REFERENCES, MODE_LABELS, itemWeight, shipPlan, marginalYenPerKg,
   measureCm, fitEstimate, similarTo, colourFamily, suggestOutfit, outfitTip, parseDecisions, claudeSummary,
   bodyModel, placeGarment, fitHints,
-} from './logic.js?v=202611271153';
-import { createStore, uuid, compressPhoto, blobToDataUrl, dataUrlToBlob } from './store.js?v=202611271153';
-import { cutout, preload as preloadCutouts } from './bg.js?v=202611271153';
-import { renderStage3D, spinTo3D, webglAvailable } from './tryon3d.js?v=202611271153';
-import { measure, renderStage, spinTo } from './tryon.js?v=202611271153';
+} from './logic.js?v=202612011624';
+import { createStore, uuid, compressPhoto, blobToDataUrl, dataUrlToBlob } from './store.js?v=202612011624';
+import { cutout, preload as preloadCutouts } from './bg.js?v=202612011624';
+import { renderStage3D, spinTo3D, webglAvailable } from './tryon3d.js?v=202612011624';
+import { measure, renderStage, spinTo } from './tryon.js?v=202612011624';
 
 // ------------------------------------------------------------------ state
 const DEFAULT_SETTINGS = { boxTareKg: 1, carryLimitKg: 30, house: 'Max Luo', departure: '2026-12-17' };

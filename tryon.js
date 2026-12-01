@@ -1,7 +1,7 @@
 // "On you": a true-to-scale 3D turntable. Your figure is drawn from your measurements; each garment is a
 // transparent cutout scaled to its measured centimetres and layered at depth in front of it. Drag to turn;
 // past the side it switches to the back photos. Plain CSS 3D, so it stays light, fast and offline.
-import { bodyModel, placeGarment } from './logic.js?v=202611271153';
+import { bodyModel, placeGarment } from './logic.js?v=202612011624';
 
 // ---------------------------------------------------------------- garment image metrics
 const METRICS_KEY = 'fitm4'; // v4: sleeve axes and per-row outlines

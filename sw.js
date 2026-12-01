@@ -1,6 +1,6 @@
 // Capsule offline cache. Lets the app open instantly and show your archive on a bad or blocked
 // connection, and keeps the cutout model so background removal works without reaching its server.
-const VERSION = '202611271153'; // stamped on every release
+const VERSION = '202612011624'; // stamped on every release
 const SHELL = `capsule-shell-${VERSION}`;
 const PHOTOS = 'capsule-photos-v1';
 const MODEL = 'capsule-model-v1';
@@ -46,7 +46,9 @@ self.addEventListener('fetch', e => {
 async function cacheFirst(req, cacheName, key = req) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(key, { ignoreVary: true });
-  if (hit) return hit;
+  // An <img> stores an opaque copy, which a script's download can't read ("Failed to fetch"). Scripts
+  // get a fresh readable copy instead; it then serves images too.
+  if (hit && !(hit.type === 'opaque' && req.mode !== 'no-cors')) return hit;
   const res = await fetch(req);
   if (res.ok || res.type === 'opaque') cache.put(key, res.clone()).catch(() => {});
   return res;
